@@ -1,4 +1,5 @@
 import inspect
+import mimetypes
 import os
 import re
 import shutil
@@ -8,6 +9,7 @@ from os.path import join
 from urllib.parse import parse_qs, unquote
 
 import frappe
+from frappe import _
 from frappe.model.document import Document
 from frappe.modules.import_file import (
 	import_doc,
@@ -453,6 +455,15 @@ def import_fixture_record(fpath):
 		update_modified(docdict["modified"], docdict)
 
 
+def get_public_image(file_name):
+	"""The File, if it may be copied to the assets of an app, which are served to everybody."""
+	_file = frappe.get_doc("File", file_name)
+	content_type = mimetypes.guess_type(_file.get_full_path())[0] or ""
+	if _file.is_private or not content_type.startswith("image/"):
+		frappe.throw(_("{0} is not a public image").format(_file.file_name))
+	return _file
+
+
 def copy_img_to_asset_folder(block, page_doc, app=None):
 	def safe_get(obj, attr, default=None):
 		if isinstance(obj, dict):
@@ -483,7 +494,7 @@ def copy_img_to_asset_folder(block, page_doc, app=None):
 			src = unquote(src)
 			files = frappe.get_all("File", filters={"file_url": src}, fields=["name"])
 			if files:
-				_file = frappe.get_doc("File", files[0].name)
+				_file = get_public_image(files[0].name)
 				assets_folder_path = get_template_assets_folder_path(page_doc, app=app)
 				shutil.copy(_file.get_full_path(), assets_folder_path)
 
@@ -525,12 +536,10 @@ def template_target_app():
 
 
 def get_template_assets_folder_path(page_doc, app=None):
-	path = os.path.join(
-		frappe.get_app_path(app or template_target_app()),
-		"www",
-		"builder_assets",
-		get_template_assets_subfolder(page_doc),
-	)
+	assets_path = os.path.join(frappe.get_app_path(app or template_target_app()), "www", "builder_assets")
+	path = os.path.join(assets_path, get_template_assets_subfolder(page_doc))
+	if not os.path.realpath(path).startswith(os.path.realpath(assets_path) + os.sep):
+		frappe.throw(_("{0} can't be used as a folder name").format(page_doc.name))
 	if not os.path.exists(path):
 		os.makedirs(path)
 	return path

@@ -11,7 +11,7 @@ from frappe.model.document import Document
 from frappe.modules import scrub
 from frappe.modules.export_file import export_to_files
 
-from builder.utils import copy_img_to_asset_folder, get_template_assets_folder_path
+from builder.utils import copy_img_to_asset_folder, get_public_image, get_template_assets_folder_path
 
 
 class BlockTemplate(Document):
@@ -19,9 +19,13 @@ class BlockTemplate(Document):
 		if not self.preview:
 			frappe.throw(_("Preview Image is mandatory"))
 
+		if frappe.conf.developer_mode:
+			self.export_to_app()
+
+	def export_to_app(self):
 		files = frappe.get_all("File", filters={"file_url": self.preview}, fields=["name"])
 		if files:
-			_file = frappe.get_doc("File", files[0].name)
+			_file = get_public_image(files[0].name)
 			# block-template thumbnails always live in builder, never the template hub app
 			assets_folder_path = get_template_assets_folder_path(self, app="builder")
 			shutil.copy(_file.get_full_path(), assets_folder_path)
@@ -45,6 +49,9 @@ class BlockTemplate(Document):
 		)
 
 	def on_trash(self):
+		if not frappe.conf.developer_mode:
+			return
+
 		block_template_folder = os.path.join(
 			frappe.get_app_path("builder"), "builder", "builder_block_template", scrub(self.name)
 		)
